@@ -1,94 +1,165 @@
 <!DOCTYPE html>
-<html lang="tr">
+<html lang="tr" data-theme="seafoam-dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PegaStack</title>
+  <script>
+    (function () {
+      var saved = localStorage.getItem("pegastack_theme");
+      if (saved) document.documentElement.dataset.theme = saved;
+    })();
+  </script>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <div class="app-shell">
-    <!-- Üst Araç Çubuğu -->
-    <header class="topbar">
-      <div class="brand">
-        <div class="brand-badge">PS</div>
-        <div>
-          <h1>PegaStack</h1>
-          <span id="folderPath" class="folder-path" title="">Yükleniyor...</span>
-        </div>
+    <!-- 1. Üst Sekme Şeridi -->
+    <div class="tab-bar">
+      <div class="brand-mini" title="PegaStack">PS</div>
+      <div id="tabList" class="tab-list" role="tablist"></div>
+      <button id="newTabBtn" class="tab-add-btn" title="Yeni sekme aç (Ctrl+T)">+</button>
+    </div>
+
+    <!-- 2. Gezinme + Breadcrumb Adres Çubuğu + Arama -->
+    <header class="nav-bar">
+      <div class="nav-controls">
+        <button id="navBackBtn" class="nav-btn" title="Geri (Alt+←)" disabled>←</button>
+        <button id="navForwardBtn" class="nav-btn" title="İleri (Alt+→)" disabled>→</button>
+        <button id="navUpBtn" class="nav-btn" title="Üst klasöre çık (Alt+↑)" disabled>↑</button>
+        <button id="refreshBtn" class="nav-btn" title="Yenile (F5)">↻</button>
       </div>
 
-      <div class="top-search-wrap">
+      <div id="addressBar" class="address-bar" title="Yolu düzenlemek için tıklayın (Ctrl+L)">
+        <span id="addressBarIcon" class="address-icon"></span>
+        <div id="breadcrumbTrail" class="breadcrumb-trail"></div>
+        <input id="pathInput" class="path-input hidden" type="text" autocomplete="off" spellcheck="false" />
+      </div>
+
+      <div class="nav-search-wrap">
+        <span class="search-icon">⌕</span>
         <input
           id="topSearch"
           type="text"
-          placeholder="Dosya adı, uzantı veya tür ara... (Ctrl+K)"
+          placeholder="Bu klasörde ara... (Ctrl+K)"
           autocomplete="off"
         />
         <button id="clearSearchBtn" class="icon-btn subtle hidden" title="Aramayı temizle">✕</button>
       </div>
-
-      <div class="top-actions">
-        <button id="importBtn" class="btn accent" title="Başka klasörden buraya dosya kopyala">+ Dosya Çek</button>
-        <button id="folderBtn" class="btn" title="İzlenen klasörü değiştir">Klasör</button>
-        <button id="refreshBtn" class="btn" title="Klasörü yeniden tara">↻ Yenile</button>
-      </div>
     </header>
 
-    <!-- Alt Gövde -->
-    <div class="workspace">
-      <!-- Sol Kategori Kenar Çubuğu -->
-      <aside class="sidebar">
-        <div class="sidebar-section-title">KATEGORİLER</div>
-        <nav id="categoryList" class="category-list"></nav>
+    <!-- 3. Kompakt Komut Çubuğu -->
+    <div class="command-bar">
+      <div class="cmd-group">
+        <button id="newFolderBtn" class="cmd-btn accent" title="Yeni Klasör (Ctrl+Shift+N)">+ Yeni Klasör</button>
+        <button id="importBtn" class="cmd-btn" title="Başka klasörden buraya dosya kopyala">+ Dosya Çek</button>
+        <button id="pinCurrentBtn" class="cmd-btn" title="Mevcut klasörü sol menüye sabitle">📌 Sabitle</button>
+      </div>
 
-        <div class="sidebar-stats">
-          <div class="stat-row">
-            <span>Toplam Dosya</span>
-            <strong id="statTotalFiles">0</strong>
+      <span class="cmd-sep"></span>
+
+      <div class="cmd-group" id="selectionActions">
+        <button id="cmdCopyBtn" class="cmd-icon-btn" title="Kopyala (Ctrl+C)" disabled>⧉</button>
+        <button id="cmdCutBtn" class="cmd-icon-btn" title="Kes (Ctrl+X)" disabled>✂</button>
+        <button id="cmdRenameBtn" class="cmd-icon-btn" title="Yeniden Adlandır (F2)" disabled>✎</button>
+        <button id="cmdZipBtn" class="cmd-icon-btn" title="Seçilileri .zip Yap" disabled>🗜</button>
+        <button id="cmdMoveBtn" class="cmd-icon-btn" title="Başka Klasöre Taşı" disabled>⇄</button>
+        <button id="cmdDeleteBtn" class="cmd-icon-btn danger" title="Geri Dönüşüm Kutusuna At (Del)" disabled>🗑</button>
+      </div>
+
+      <span class="cmd-sep"></span>
+
+      <!-- Sırala Açılır Menüsü -->
+      <div class="dropdown-wrap">
+        <button id="sortMenuBtn" class="cmd-btn">⇅ Sırala ▾</button>
+        <div id="sortMenu" class="dropdown-menu hidden">
+          <button class="menu-item" data-sort="name">Ad (Doğal)</button>
+          <button class="menu-item" data-sort="modified">Değiştirme Tarihi</button>
+          <button class="menu-item" data-sort="created">Oluşturma Tarihi</button>
+          <button class="menu-item" data-sort="type">Tür</button>
+          <button class="menu-item" data-sort="size">Boyut</button>
+          <div class="menu-sep"></div>
+          <button class="menu-item" data-dir="asc">↑ Artan</button>
+          <button class="menu-item" data-dir="desc">↓ Azalan</button>
+        </div>
+      </div>
+
+      <!-- Görünüm Açılır Menüsü -->
+      <div class="dropdown-wrap">
+        <button id="viewMenuBtn" class="cmd-btn">⊞ Görünüm ▾</button>
+        <div id="viewMenu" class="dropdown-menu hidden">
+          <button class="menu-item" data-view="details">☰ Ayrıntılar <span class="menu-kbd">Ctrl+1</span></button>
+          <button class="menu-item" data-view="compact">≡ Kompakt <span class="menu-kbd">Ctrl+2</span></button>
+          <button class="menu-item" data-view="tiles">◫ Döşemeler <span class="menu-kbd">Ctrl+3</span></button>
+          <button class="menu-item" data-view="grid-md">⊞ Orta Simgeler <span class="menu-kbd">Ctrl+4</span></button>
+          <button class="menu-item" data-view="grid-lg">⬜ Büyük Simgeler <span class="menu-kbd">Ctrl+5</span></button>
+        </div>
+      </div>
+
+      <!-- Tema Açılır Menüsü -->
+      <div class="dropdown-wrap">
+        <button id="themeMenuBtn" class="cmd-btn">🎨 Tema ▾</button>
+        <div id="themeMenu" class="dropdown-menu theme-dropdown hidden"></div>
+      </div>
+
+      <span class="cmd-sep"></span>
+
+      <!-- Faz 2: PegaStack Akıllı Araçlar -->
+      <div class="cmd-group">
+        <button id="toolDupeBtn" class="cmd-btn" title="Dupe Radarı — Birebir kopya & benzer görsel avcısı">🎯 Dupe</button>
+        <button id="toolPruneBtn" class="cmd-btn" title="Versiyon Temizleyici — Sadece en güncel sürümü tut">🧹 Sürüm</button>
+        <button id="toolXrayBtn" class="cmd-btn" title="Disk Boyutu Röntgeni — En çok yer yiyen klasörler">📊 Röntgen</button>
+        <button id="toolTidyBtn" class="cmd-btn" title="Akıllı Düzenleyici — Kural bazlı önizlemeli klasörleme">✨ Düzenle</button>
+      </div>
+
+      <div class="cmd-spacer"></div>
+
+      <div class="cmd-group">
+        <button id="chatToggleBtn" class="cmd-btn accent-soft" title="Context Search (Ctrl+/)">
+          <span>✦</span>
+          <span>Context Search</span>
+        </button>
+        <button id="detailsToggleBtn" class="cmd-btn" title="Ayrıntılar panelini aç/kapat">◨ Ayrıntılar</button>
+      </div>
+    </div>
+
+    <!-- 4. Ana Çalışma Alanı -->
+    <div class="workspace">
+      <aside class="sidebar">
+        <div class="sidebar-group">
+          <div class="sidebar-header">
+            <span>SABİTLENENLER</span>
+            <button id="addAnchorBtn" class="sidebar-mini-btn" title="Yeni klasör sabitle">+</button>
           </div>
-          <div class="stat-row">
-            <span>Versiyon Grubu</span>
-            <strong id="statStacks">0</strong>
+          <nav id="anchorList" class="nav-list"></nav>
+        </div>
+
+        <div class="sidebar-divider"></div>
+
+        <div class="sidebar-group">
+          <button id="catSectionToggle" class="sidebar-header clickable" aria-expanded="true">
+            <span>KATEGORİLER</span>
+            <span id="catSectionArrow" class="section-arrow">▾</span>
+          </button>
+          <nav id="categoryList" class="nav-list"></nav>
+        </div>
+
+        <div class="sidebar-divider"></div>
+
+        <div class="sidebar-group">
+          <div class="sidebar-header">
+            <span>BU BİLGİSAYAR</span>
           </div>
-          <div class="stat-row">
-            <span>Toplam Boyut</span>
-            <strong id="statTotalSize">0 B</strong>
-          </div>
+          <nav id="driveList" class="nav-list"></nav>
         </div>
       </aside>
 
-      <!-- Ana Dosya Alanı -->
       <main class="content">
-        <div class="toolbar">
-          <div class="result-meta" id="resultMeta">Taranıyor...</div>
-
-          <div class="toolbar-right">
-            <!-- Explorer Tarzı Görünüm Değiştirici -->
-            <div class="view-switcher" id="viewSwitcher" role="group" aria-label="Görünüm Modu">
-              <button class="view-btn" data-view="details" title="Ayrıntılar (Ctrl+1)">☰ Ayrıntı</button>
-              <button class="view-btn" data-view="compact" title="Kompakt Liste (Ctrl+2)">≡ Kompakt</button>
-              <button class="view-btn" data-view="tiles" title="Döşemeler (Ctrl+3)">◫ Döşeme</button>
-              <button class="view-btn" data-view="grid-md" title="Orta Simgeler (Ctrl+4)">⊞ Orta</button>
-              <button class="view-btn" data-view="grid-lg" title="Büyük Simgeler (Ctrl+5)">⬜ Büyük</button>
-            </div>
-
-            <div class="sort-controls">
-              <label for="sortPreset">Sırala:</label>
-              <select id="sortPreset">
-                <option value="modified">Son Değiştirilme</option>
-                <option value="created">Oluşturma Tarihi</option>
-                <option value="name">İsim (Doğal)</option>
-                <option value="size">Boyut</option>
-                <option value="type">Tür</option>
-              </select>
-              <button id="sortDirBtn" class="btn small" title="Sıralama yönünü değiştir">↓ Azalan</button>
-            </div>
-          </div>
-        </div>
-
         <div id="tableHead" class="table-head">
-          <button class="col-sort" data-sort="name">Dosya / Versiyon Grubu <span class="sort-arrow"></span></button>
+          <div class="head-name-cell">
+            <button id="selectAllCircleBtn" class="select-circle head-circle" title="Tümünü seç / bırak" aria-label="Tümünü seç"></button>
+            <button class="col-sort" data-sort="name">Ad / Versiyon Grubu <span class="sort-arrow"></span></button>
+          </div>
           <button class="col-sort" data-sort="type">Tür <span class="sort-arrow"></span></button>
           <button class="col-sort" data-sort="size">Boyut <span class="sort-arrow"></span></button>
           <button class="col-sort" data-sort="created">Oluşturma <span class="sort-arrow"></span></button>
@@ -98,15 +169,35 @@
 
         <div id="fileList" class="file-list" data-view="details"></div>
       </main>
+
+      <!-- Sağ Ayrıntılar Paneli -->
+      <aside id="detailsPane" class="details-pane hidden" aria-label="Ayrıntılar Paneli">
+        <div id="detailsContent" class="details-content"></div>
+      </aside>
     </div>
+
+    <!-- 5. En Alt Durum Çubuğu -->
+    <footer class="status-bar">
+      <div class="status-left">
+        <span id="statusSummary">Taranıyor...</span>
+        <span id="statusSelection" class="status-sep hidden"></span>
+        <span id="statusClipboard" class="status-sep status-clip hidden"></span>
+      </div>
+      <div class="status-right">
+        <span id="statusAiBadge" class="status-ai-badge">ONNX</span>
+        <div class="status-view-quick">
+          <button class="status-icon-btn" data-quick-view="details" title="Ayrıntılar">☰</button>
+          <button class="status-icon-btn" data-quick-view="grid-md" title="Orta Simgeler">⊞</button>
+          <button class="status-icon-btn" data-quick-view="grid-lg" title="Büyük Simgeler">⬜</button>
+        </div>
+      </div>
+    </footer>
   </div>
 
-  <!-- Sağ Alt Context Search Sohbet Çekmecesi -->
-  <button id="chatFab" class="chat-fab" title="Context Search (Ctrl+/)">
-    <span class="chat-fab-dot">✦</span>
-    <span>Context Search</span>
-  </button>
+  <!-- Özel Sağ Tık Menüsü -->
+  <div id="contextMenu" class="context-menu hidden" role="menu"></div>
 
+  <!-- Context Search Sohbet Çekmecesi -->
   <section id="chatDrawer" class="chat-drawer hidden" aria-label="Context Search Asistanı">
     <header class="chat-header">
       <div class="chat-title-wrap">
@@ -117,11 +208,7 @@
         </div>
       </div>
       <div class="chat-header-actions">
-        <button
-          id="chatAutoClearBtn"
-          class="chat-pill-btn"
-          title="Açıkken her yeni sorguda eski mesajları otomatik siler"
-        >
+        <button id="chatAutoClearBtn" class="chat-pill-btn" title="Açıkken her yeni sorguda eski mesajları otomatik siler">
           <span class="toggle-dot"></span>
           <span>Oto-Temizle</span>
         </button>
@@ -130,22 +217,23 @@
       </div>
     </header>
 
-    <!-- === LLM SERVER SWITCH SLOT (İleride genişletmek için ayrılmış alan) === -->
     <div class="chat-mode-slot" id="llmSwitchSlot">
       <div class="chat-mode-row">
-        <span class="mode-label">Motor:</span>
+        <div class="scope-switch" role="group" aria-label="Arama Kapsamı">
+          <button class="scope-btn active" data-scope="current" title="Yalnızca aktif sekmedeki klasörde ara">Bu Klasör</button>
+          <button class="scope-btn" data-scope="anchors" title="Sol menüdeki tüm sabitli klasörlerde ara">Tüm Anchor'lar</button>
+        </div>
         <button id="llmSwitchBtn" class="chat-pill-btn" title="Opsiyonel OpenAI-uyumlu LLM sunucusu aç/kapat">
           <span class="toggle-dot"></span>
-          <span id="llmSwitchText">ONNX CPU</span>
+          <span id="llmSwitchText">ONNX</span>
         </button>
-        <button id="llmConfigToggleBtn" class="chat-pill-btn" title="Sunucu ayarlarını aç/kapat">⚙ Ayar</button>
+        <button id="llmConfigToggleBtn" class="chat-pill-btn" title="Sunucu ayarlarını aç/kapat">⚙</button>
       </div>
       <div id="llmConfigPanel" class="llm-config-panel hidden">
         <input id="llmBaseUrl" type="text" placeholder="Base URL (örn: http://127.0.0.1:1234/v1)" />
         <input id="llmModel" type="text" placeholder="Model adı (opsiyonel)" />
       </div>
     </div>
-    <!-- === /LLM SERVER SWITCH SLOT === -->
 
     <div id="chatMessages" class="chat-messages"></div>
 
@@ -166,6 +254,46 @@
       <button type="submit" class="btn accent small">Ara</button>
     </form>
   </section>
+
+  <!-- Faz 2: PegaStack Akıllı Araçlar Modalı (Dupe / Prune / Disk X-Ray / Tidy) -->
+  <div id="toolsModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="toolsModalBackdrop"></div>
+    <div class="tools-modal-card">
+      <header class="tools-header">
+        <div>
+          <h2>PegaStack Araçlar</h2>
+          <p id="toolsSubtitle" class="preview-meta"></p>
+        </div>
+        <div class="tools-header-right">
+          <button id="toolsRefreshBtn" class="btn small" title="Aktif aracı yeniden tara">↻ Yeniden Tara</button>
+          <button id="toolsCloseBtn" class="icon-btn" title="Kapat (Esc)">✕</button>
+        </div>
+      </header>
+
+      <div id="toolsTabBar" class="tools-tabs" role="tablist">
+        <button class="tools-tab" data-tool-tab="dupe">🎯 Dupe Radarı</button>
+        <button class="tools-tab" data-tool-tab="prune">🧹 Versiyon Temizleyici</button>
+        <button class="tools-tab" data-tool-tab="xray">📊 Disk Röntgeni</button>
+        <button class="tools-tab" data-tool-tab="tidy">✨ Akıllı Düzenleyici</button>
+      </div>
+
+      <div id="toolsBody" class="tools-body"></div>
+    </div>
+  </div>
+
+  <!-- Yeniden Adlandırma / Yeni Klasör / Zip Giriş Modalı -->
+  <div id="inputModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="inputModalBackdrop"></div>
+    <form id="inputModalForm" class="input-modal-card">
+      <h3 id="inputModalTitle">Başlık</h3>
+      <p id="inputModalHint" class="input-modal-hint"></p>
+      <input id="inputModalField" type="text" autocomplete="off" spellcheck="false" />
+      <div class="input-modal-actions">
+        <button type="button" id="inputModalCancelBtn" class="btn small">İptal</button>
+        <button type="submit" id="inputModalConfirmBtn" class="btn small accent">Onayla</button>
+      </div>
+    </form>
+  </div>
 
   <!-- Görsel Önizleme Lightbox -->
   <div id="previewModal" class="modal hidden" role="dialog" aria-modal="true">
@@ -192,6 +320,7 @@
   <!-- Bildirim Toast -->
   <div id="toast" class="toast hidden"></div>
 
+  <script src="icons.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
