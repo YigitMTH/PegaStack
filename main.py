@@ -8,6 +8,7 @@ from typing import Any
 import webview
 
 from ai_engine.context_search import run_context_search
+from ai_engine.embedder import get_embedder
 from core.actions import (
     get_image_preview,
     import_files_into_dir,
@@ -91,9 +92,12 @@ class PegaStackAPI:
             "stacks": stacks,
         }
 
-    def context_search(self, query: str) -> dict[str, Any]:
+    def get_ai_status(self) -> dict[str, Any]:
+        return get_embedder().get_status()
+
+    def context_search(self, query: str, llm_config: dict[str, Any] | None = None) -> dict[str, Any]:
         all_files = self._ensure_cache(force=False)
-        return run_context_search(query, all_files)
+        return run_context_search(query, all_files, llm_config=llm_config)
 
     def choose_folder(self) -> dict[str, Any]:
         if not self._window:
