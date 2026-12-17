@@ -72,3 +72,16 @@ On first launch, `fastembed` downloads the lightweight multilingual ONNX embeddi
 | `Delete` | Move selected items to Recycle Bin |
 | `F5` | Force refresh active folder |
 | `Esc` | Close active modal/drawer or exit multi-select |
+
+---
+
+## Note on AI-Assisted Development
+
+We are building this project with Python (`pywebview`), local ONNX search, and a vanilla HTML/CSS/JS frontend, with heavy pair-programming and scaffolding assistance from Gemini. I handle the project direction, feature design, UI/theme choices, and hands-on testing, while [@sevvalpkaragoz](https://github.com/sevvalpkaragoz) helps out with code reviews and collaboration—just keeping it transparent about how the code is written.
+
+---
+
+## Contributors & Credits
+
+- **[@YigitMTH](https://github.com/YigitMTH)** — Creator, product direction, architecture, UI/UX & testing
+- **[@sevvalpkaragoz](https://github.com/sevvalpkaragoz)** — Collaborator & code reviewer
