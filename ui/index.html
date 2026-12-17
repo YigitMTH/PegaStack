@@ -101,6 +101,47 @@
     </div>
   </div>
 
+  <!-- Sağ Alt Context Search Sohbet Çekmecesi -->
+  <button id="chatFab" class="chat-fab" title="Context Search (Ctrl+/)">
+    <span class="chat-fab-dot">✦</span>
+    <span>Context Search</span>
+  </button>
+
+  <section id="chatDrawer" class="chat-drawer hidden" aria-label="Context Search Asistanı">
+    <header class="chat-header">
+      <div class="chat-title-wrap">
+        <span class="chat-badge">✦</span>
+        <div>
+          <h3>Context Search</h3>
+          <span class="chat-subtitle">Lokal CPU • İçerik &amp; Metadata</span>
+        </div>
+      </div>
+      <div class="chat-header-actions">
+        <button id="chatClearBtn" class="icon-btn" title="Sohbeti temizle">↺</button>
+        <button id="chatCloseBtn" class="icon-btn" title="Kapat (Esc)">✕</button>
+      </div>
+    </header>
+
+    <div id="chatMessages" class="chat-messages"></div>
+
+    <div class="chat-chips" id="chatChips">
+      <button class="chip" data-prompt="En büyük 5 dosya">En büyük 5</button>
+      <button class="chip" data-prompt="Bugün inen dosyalar">Bugün inenler</button>
+      <button class="chip" data-prompt="Versiyonlu dosyalar">Versiyonlular</button>
+      <button class="chip" data-prompt="50mb üstü dosyalar">50 MB+</button>
+    </div>
+
+    <form id="chatForm" class="chat-input-row">
+      <input
+        id="chatInput"
+        type="text"
+        placeholder="Örn: geçen hafta inen zip, içinde 'arch' geçen..."
+        autocomplete="off"
+      />
+      <button type="submit" class="btn accent small">Ara</button>
+    </form>
+  </section>
+
   <!-- Görsel Önizleme Lightbox -->
   <div id="previewModal" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-backdrop" id="modalBackdrop"></div>

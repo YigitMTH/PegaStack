@@ -24,6 +24,7 @@ const state = {
   openStacks: new Set(),
   lastStacks: [],
   currentPreviewFile: null,
+  chatOpen: false,
 };
 
 const thumbCache = new Map();
@@ -48,6 +49,14 @@ const el = {
   sortDirBtn: document.getElementById("sortDirBtn"),
   tableHead: document.getElementById("tableHead"),
   fileList: document.getElementById("fileList"),
+  chatFab: document.getElementById("chatFab"),
+  chatDrawer: document.getElementById("chatDrawer"),
+  chatMessages: document.getElementById("chatMessages"),
+  chatChips: document.getElementById("chatChips"),
+  chatForm: document.getElementById("chatForm"),
+  chatInput: document.getElementById("chatInput"),
+  chatClearBtn: document.getElementById("chatClearBtn"),
+  chatCloseBtn: document.getElementById("chatCloseBtn"),
   previewModal: document.getElementById("previewModal"),
   modalBackdrop: document.getElementById("modalBackdrop"),
   previewTitle: document.getElementById("previewTitle"),
@@ -493,6 +502,118 @@ async function handleAction(action, filePath) {
   }
 }
 
+/* =========================================================
+   CONTEXT SEARCH CHAT DRAWER
+   ========================================================= */
+function toggleChat(forceState = null) {
+  state.chatOpen = forceState === null ? !state.chatOpen : forceState;
+  el.chatDrawer.classList.toggle("hidden", !state.chatOpen);
+  el.chatFab.classList.toggle("hidden", state.chatOpen);
+
+  if (state.chatOpen) {
+    if (!el.chatMessages.children.length) {
+      appendBotMessage(
+        "Selam! Klasörde boyut, tarih, tür veya metin içeriğine göre doğal dille arama yapabilirsin. Kartlara tıklayınca dosyaya doğrudan atlarım.",
+        []
+      );
+    }
+    el.chatInput.focus();
+  }
+}
+
+function appendUserMessage(text) {
+  const wrap = document.createElement("div");
+  wrap.className = "chat-msg user";
+  wrap.innerHTML = `<div class="chat-bubble">${escapeHtml(text)}</div>`;
+  el.chatMessages.appendChild(wrap);
+  el.chatMessages.scrollTop = el.chatMessages.scrollHeight;
+}
+
+function appendBotMessage(reply, matches = []) {
+  const wrap = document.createElement("div");
+  wrap.className = "chat-msg bot";
+
+  const cardsHtml = matches.length
+    ? `<div class="chat-results">${matches
+        .map(
+          (m) => `
+          <div class="chat-file-card" data-jump-path="${escapeHtml(m.path)}" title="Ana listede odaklan">
+            <div class="chat-file-main">
+              <div class="chat-file-name">${escapeHtml(m.name)}</div>
+              <div class="chat-file-meta">${escapeHtml(m.size_human)} • ${escapeHtml(m.category)} • ${escapeHtml(m.modified_str)}</div>
+              <div class="chat-file-reason">${escapeHtml(m.reason)}</div>
+            </div>
+            <div class="chat-file-btns">
+              <button class="icon-btn" data-chat-action="open" data-path="${escapeHtml(m.path)}" title="Sistemde Aç">↗</button>
+              <button class="icon-btn" data-chat-action="reveal" data-path="${escapeHtml(m.path)}" title="Klasörde Göster">📁</button>
+            </div>
+          </div>
+        `
+        )
+        .join("")}</div>`
+    : "";
+
+  wrap.innerHTML = `<div class="chat-bubble">${escapeHtml(reply)}</div>${cardsHtml}`;
+  el.chatMessages.appendChild(wrap);
+  el.chatMessages.scrollTop = el.chatMessages.scrollHeight;
+}
+
+async function sendChatQuery(rawQuery) {
+  const query = (rawQuery || "").trim();
+  const api = getApi();
+  if (!query || !api) return;
+
+  appendUserMessage(query);
+  el.chatInput.value = "";
+
+  const res = await api.context_search(query);
+  appendBotMessage(res?.reply || "Bir sonuç dönmedi.", res?.matches || []);
+}
+
+async function jumpToFile(filePath) {
+  // Eğer mevcut filtrede görünmüyorsa Tümü'ne ve boş aramaya dön
+  const hasVisible = el.fileList._fileLookup?.has(filePath);
+  if (!hasVisible) {
+    state.category = "All";
+    state.searchQuery = "";
+    el.topSearch.value = "";
+    el.clearSearchBtn.classList.add("hidden");
+    await loadState(false);
+  }
+
+  // Dosya kapalı bir versiyon grubunun içindeyse grubu aç
+  for (const entry of state.lastStacks) {
+    if (entry.is_stack && entry.items.some((i) => i.path === filePath)) {
+      const stackId = `${entry.title.toLowerCase()}__${entry.ext}`;
+      if (!state.openStacks.has(stackId)) {
+        state.openStacks.add(stackId);
+        renderList(state.lastStacks);
+      }
+      break;
+    }
+  }
+
+  // Windows backslash güvenliği için dataset üzerinden bul
+  const nodes = el.fileList.querySelectorAll("[data-path]");
+  let targetNode = null;
+  for (const node of nodes) {
+    if (node.dataset.path === filePath) {
+      targetNode = node;
+      break;
+    }
+  }
+
+  if (!targetNode) {
+    showToast("Dosya ana listede bulunamadı.");
+    return;
+  }
+
+  targetNode.scrollIntoView({ behavior: "smooth", block: "center" });
+  targetNode.classList.remove("flash-highlight");
+  void targetNode.offsetWidth;
+  targetNode.classList.add("flash-highlight");
+}
+
 function bindEvents() {
   el.categoryList.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-cat]");
@@ -586,13 +707,44 @@ function bindEvents() {
     }
   });
 
-  // Satır veya karta çift tıklayınca dosyayı aç
   el.fileList.addEventListener("dblclick", (e) => {
     if (e.target.closest("[data-action]") || e.target.closest("[data-toggle-stack]")) return;
     const item = e.target.closest(".row-main:not(.stack-header), .grid-card:not(.stack-card-header)");
     if (!item) return;
     const path = item.dataset.path;
     if (path) handleAction("open", path);
+  });
+
+  // Chat Drawer Kontrolleri
+  el.chatFab.addEventListener("click", () => toggleChat(true));
+  el.chatCloseBtn.addEventListener("click", () => toggleChat(false));
+  el.chatClearBtn.addEventListener("click", () => {
+    el.chatMessages.innerHTML = "";
+    appendBotMessage("Sohbet temizlendi. Ne arayalım?", []);
+  });
+
+  el.chatForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    sendChatQuery(el.chatInput.value);
+  });
+
+  el.chatChips.addEventListener("click", (e) => {
+    const chip = e.target.closest("[data-prompt]");
+    if (!chip) return;
+    sendChatQuery(chip.dataset.prompt);
+  });
+
+  el.chatMessages.addEventListener("click", (e) => {
+    const actionBtn = e.target.closest("[data-chat-action]");
+    if (actionBtn) {
+      e.stopPropagation();
+      handleAction(actionBtn.dataset.chatAction, actionBtn.dataset.path);
+      return;
+    }
+    const card = e.target.closest("[data-jump-path]");
+    if (card) {
+      jumpToFile(card.dataset.jumpPath);
+    }
   });
 
   // Modal kontrolleri
@@ -608,17 +760,24 @@ function bindEvents() {
     if (state.currentPreviewFile) handleAction("delete", state.currentPreviewFile.path);
   });
 
-  // Klavye kısayolları (Ctrl+K arama, Ctrl+1..5 görünüm)
+  // Klavye kısayolları
   window.addEventListener("keydown", (e) => {
     if (e.ctrlKey && e.key.toLowerCase() === "k") {
       e.preventDefault();
       el.topSearch.focus();
       el.topSearch.select();
+    } else if (e.ctrlKey && (e.key === "/" || e.key === ".")) {
+      e.preventDefault();
+      toggleChat();
     } else if (e.ctrlKey && e.key >= "1" && e.key <= "5") {
       e.preventDefault();
       setViewMode(VALID_VIEWS[Number(e.key) - 1]);
-    } else if (e.key === "Escape" && !el.previewModal.classList.contains("hidden")) {
-      closePreviewModal();
+    } else if (e.key === "Escape") {
+      if (!el.previewModal.classList.contains("hidden")) {
+        closePreviewModal();
+      } else if (state.chatOpen) {
+        toggleChat(false);
+      }
     }
   });
 }

@@ -7,6 +7,7 @@ from typing import Any
 
 import webview
 
+from ai_engine.context_search import run_context_search
 from core.actions import (
     get_image_preview,
     import_files_into_dir,
@@ -89,6 +90,10 @@ class PegaStackAPI:
             "category_counts": category_counts,
             "stacks": stacks,
         }
+
+    def context_search(self, query: str) -> dict[str, Any]:
+        all_files = self._ensure_cache(force=False)
+        return run_context_search(query, all_files)
 
     def choose_folder(self) -> dict[str, Any]:
         if not self._window:
