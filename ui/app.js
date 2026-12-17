@@ -25,6 +25,11 @@ const state = {
   lastStacks: [],
   currentPreviewFile: null,
   chatOpen: false,
+  chatAutoClear: localStorage.getItem("pegastack_chat_autoclear") === "true",
+  // === LLM SERVER SWITCH SLOT STATE ===
+  llmEnabled: localStorage.getItem("pegastack_llm_enabled") === "true",
+  llmBaseUrl: localStorage.getItem("pegastack_llm_url") || "http://127.0.0.1:1234/v1",
+  llmModel: localStorage.getItem("pegastack_llm_model") || "",
 };
 
 const thumbCache = new Map();
@@ -51,12 +56,20 @@ const el = {
   fileList: document.getElementById("fileList"),
   chatFab: document.getElementById("chatFab"),
   chatDrawer: document.getElementById("chatDrawer"),
+  chatEngineStatus: document.getElementById("chatEngineStatus"),
   chatMessages: document.getElementById("chatMessages"),
   chatChips: document.getElementById("chatChips"),
   chatForm: document.getElementById("chatForm"),
   chatInput: document.getElementById("chatInput"),
+  chatAutoClearBtn: document.getElementById("chatAutoClearBtn"),
   chatClearBtn: document.getElementById("chatClearBtn"),
   chatCloseBtn: document.getElementById("chatCloseBtn"),
+  llmSwitchBtn: document.getElementById("llmSwitchBtn"),
+  llmSwitchText: document.getElementById("llmSwitchText"),
+  llmConfigToggleBtn: document.getElementById("llmConfigToggleBtn"),
+  llmConfigPanel: document.getElementById("llmConfigPanel"),
+  llmBaseUrl: document.getElementById("llmBaseUrl"),
+  llmModel: document.getElementById("llmModel"),
   previewModal: document.getElementById("previewModal"),
   modalBackdrop: document.getElementById("modalBackdrop"),
   previewTitle: document.getElementById("previewTitle"),
@@ -110,6 +123,33 @@ function syncControlsUI() {
     const arrow = btn.querySelector(".sort-arrow");
     if (arrow) arrow.textContent = active ? (state.reverse ? "▼" : "▲") : "";
   });
+}
+
+function syncChatControlsUI() {
+  el.chatAutoClearBtn.classList.toggle("active", state.chatAutoClear);
+  el.chatAutoClearBtn.setAttribute("aria-pressed", String(state.chatAutoClear));
+
+  el.llmSwitchBtn.classList.toggle("active", state.llmEnabled);
+  el.llmSwitchText.textContent = state.llmEnabled ? "ONNX + LLM" : "ONNX CPU";
+  el.llmBaseUrl.value = state.llmBaseUrl;
+  el.llmModel.value = state.llmModel;
+}
+
+async function refreshAiStatus() {
+  const api = getApi();
+  if (!api || !api.get_ai_status) return;
+  try {
+    const st = await api.get_ai_status();
+    if (!st.fastembed_installed) {
+      el.chatEngineStatus.textContent = "Yedek Mod (fastembed kurulu değil)";
+    } else if (st.indexed_count > 0) {
+      el.chatEngineStatus.textContent = `ONNX CPU • ${st.indexed_count} indeksli`;
+    } else {
+      el.chatEngineStatus.textContent = "ONNX CPU • İlk sorguda indekslenir";
+    }
+  } catch {
+    el.chatEngineStatus.textContent = "ONNX CPU";
+  }
 }
 
 function setViewMode(mode) {
@@ -511,13 +551,21 @@ function toggleChat(forceState = null) {
   el.chatFab.classList.toggle("hidden", state.chatOpen);
 
   if (state.chatOpen) {
+    refreshAiStatus();
     if (!el.chatMessages.children.length) {
       appendBotMessage(
-        "Selam! Klasörde boyut, tarih, tür veya metin içeriğine göre doğal dille arama yapabilirsin. Kartlara tıklayınca dosyaya doğrudan atlarım.",
+        "Selam! ONNX CPU ile anlamsal arama yapabilir, boyut/tarih filtreleri verebilirsin. Kartlara tıklayınca dosyaya atlarım.",
         []
       );
     }
     el.chatInput.focus();
+  }
+}
+
+function clearChat(showNotice = true) {
+  el.chatMessages.innerHTML = "";
+  if (showNotice) {
+    appendBotMessage("Sohbet temizlendi. Yeni bir sorgu yazabilirsin.", []);
   }
 }
 
@@ -527,6 +575,15 @@ function appendUserMessage(text) {
   wrap.innerHTML = `<div class="chat-bubble">${escapeHtml(text)}</div>`;
   el.chatMessages.appendChild(wrap);
   el.chatMessages.scrollTop = el.chatMessages.scrollHeight;
+}
+
+function appendLoadingBubble() {
+  const wrap = document.createElement("div");
+  wrap.className = "chat-msg bot";
+  wrap.innerHTML = `<div class="chat-bubble loading">Aranıyor (ilk seferde ONNX modeli hazırlanabilir)...</div>`;
+  el.chatMessages.appendChild(wrap);
+  el.chatMessages.scrollTop = el.chatMessages.scrollHeight;
+  return wrap;
 }
 
 function appendBotMessage(reply, matches = []) {
@@ -563,15 +620,32 @@ async function sendChatQuery(rawQuery) {
   const api = getApi();
   if (!query || !api) return;
 
+  if (state.chatAutoClear) {
+    el.chatMessages.innerHTML = "";
+  }
+
   appendUserMessage(query);
   el.chatInput.value = "";
 
-  const res = await api.context_search(query);
-  appendBotMessage(res?.reply || "Bir sonuç dönmedi.", res?.matches || []);
+  const loader = appendLoadingBubble();
+  const llmPayload = {
+    enabled: state.llmEnabled,
+    base_url: state.llmBaseUrl,
+    model: state.llmModel,
+  };
+
+  try {
+    const res = await api.context_search(query, llmPayload);
+    loader.remove();
+    appendBotMessage(res?.reply || "Bir sonuç dönmedi.", res?.matches || []);
+    refreshAiStatus();
+  } catch (err) {
+    loader.remove();
+    appendBotMessage(`Arama sırasında hata oluştu: ${err}`, []);
+  }
 }
 
 async function jumpToFile(filePath) {
-  // Eğer mevcut filtrede görünmüyorsa Tümü'ne ve boş aramaya dön
   const hasVisible = el.fileList._fileLookup?.has(filePath);
   if (!hasVisible) {
     state.category = "All";
@@ -581,7 +655,6 @@ async function jumpToFile(filePath) {
     await loadState(false);
   }
 
-  // Dosya kapalı bir versiyon grubunun içindeyse grubu aç
   for (const entry of state.lastStacks) {
     if (entry.is_stack && entry.items.some((i) => i.path === filePath)) {
       const stackId = `${entry.title.toLowerCase()}__${entry.ext}`;
@@ -593,7 +666,6 @@ async function jumpToFile(filePath) {
     }
   }
 
-  // Windows backslash güvenliği için dataset üzerinden bul
   const nodes = el.fileList.querySelectorAll("[data-path]");
   let targetNode = null;
   for (const node of nodes) {
@@ -718,9 +790,47 @@ function bindEvents() {
   // Chat Drawer Kontrolleri
   el.chatFab.addEventListener("click", () => toggleChat(true));
   el.chatCloseBtn.addEventListener("click", () => toggleChat(false));
+
   el.chatClearBtn.addEventListener("click", () => {
-    el.chatMessages.innerHTML = "";
-    appendBotMessage("Sohbet temizlendi. Ne arayalım?", []);
+    clearChat(true);
+    el.chatInput.focus();
+  });
+
+  el.chatAutoClearBtn.addEventListener("click", () => {
+    state.chatAutoClear = !state.chatAutoClear;
+    localStorage.setItem("pegastack_chat_autoclear", String(state.chatAutoClear));
+    syncChatControlsUI();
+    showToast(
+      state.chatAutoClear
+        ? "Oto-Temizle açık: her istekte eski mesajlar silinir."
+        : "Oto-Temizle kapalı: sohbet geçmişi korunur."
+    );
+  });
+
+  // === LLM SERVER SWITCH SLOT EVENTS ===
+  el.llmSwitchBtn.addEventListener("click", () => {
+    state.llmEnabled = !state.llmEnabled;
+    localStorage.setItem("pegastack_llm_enabled", String(state.llmEnabled));
+    syncChatControlsUI();
+    showToast(
+      state.llmEnabled
+        ? "LLM Sunucu modu aktif (ONNX + OpenAI-uyumlu sunucu)."
+        : "Yalnızca lokal ONNX CPU moduna geçildi."
+    );
+  });
+
+  el.llmConfigToggleBtn.addEventListener("click", () => {
+    el.llmConfigPanel.classList.toggle("hidden");
+  });
+
+  el.llmBaseUrl.addEventListener("change", () => {
+    state.llmBaseUrl = el.llmBaseUrl.value.trim() || "http://127.0.0.1:1234/v1";
+    localStorage.setItem("pegastack_llm_url", state.llmBaseUrl);
+  });
+
+  el.llmModel.addEventListener("change", () => {
+    state.llmModel = el.llmModel.value.trim();
+    localStorage.setItem("pegastack_llm_model", state.llmModel);
   });
 
   el.chatForm.addEventListener("submit", (e) => {
@@ -784,6 +894,7 @@ function bindEvents() {
 
 function init() {
   syncControlsUI();
+  syncChatControlsUI();
   bindEvents();
   loadState(true);
 }

@@ -113,14 +113,39 @@
         <span class="chat-badge">✦</span>
         <div>
           <h3>Context Search</h3>
-          <span class="chat-subtitle">Lokal CPU • İçerik &amp; Metadata</span>
+          <span id="chatEngineStatus" class="chat-subtitle">ONNX CPU</span>
         </div>
       </div>
       <div class="chat-header-actions">
-        <button id="chatClearBtn" class="icon-btn" title="Sohbeti temizle">↺</button>
+        <button
+          id="chatAutoClearBtn"
+          class="chat-pill-btn"
+          title="Açıkken her yeni sorguda eski mesajları otomatik siler"
+        >
+          <span class="toggle-dot"></span>
+          <span>Oto-Temizle</span>
+        </button>
+        <button id="chatClearBtn" class="chat-pill-btn" title="Sohbet geçmişini temizle">Temizle</button>
         <button id="chatCloseBtn" class="icon-btn" title="Kapat (Esc)">✕</button>
       </div>
     </header>
+
+    <!-- === LLM SERVER SWITCH SLOT (İleride genişletmek için ayrılmış alan) === -->
+    <div class="chat-mode-slot" id="llmSwitchSlot">
+      <div class="chat-mode-row">
+        <span class="mode-label">Motor:</span>
+        <button id="llmSwitchBtn" class="chat-pill-btn" title="Opsiyonel OpenAI-uyumlu LLM sunucusu aç/kapat">
+          <span class="toggle-dot"></span>
+          <span id="llmSwitchText">ONNX CPU</span>
+        </button>
+        <button id="llmConfigToggleBtn" class="chat-pill-btn" title="Sunucu ayarlarını aç/kapat">⚙ Ayar</button>
+      </div>
+      <div id="llmConfigPanel" class="llm-config-panel hidden">
+        <input id="llmBaseUrl" type="text" placeholder="Base URL (örn: http://127.0.0.1:1234/v1)" />
+        <input id="llmModel" type="text" placeholder="Model adı (opsiyonel)" />
+      </div>
+    </div>
+    <!-- === /LLM SERVER SWITCH SLOT === -->
 
     <div id="chatMessages" class="chat-messages"></div>
 
@@ -135,7 +160,7 @@
       <input
         id="chatInput"
         type="text"
-        placeholder="Örn: geçen hafta inen zip, içinde 'arch' geçen..."
+        placeholder="Örn: devre ödevi pdf, en büyük 5 zip..."
         autocomplete="off"
       />
       <button type="submit" class="btn accent small">Ara</button>

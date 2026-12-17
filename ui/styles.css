@@ -580,7 +580,7 @@ html, body {
   display: block;
 }
 
-/* Highlight Pulse (Sohbetten tıklayınca dosyayı bulma) */
+/* Highlight Pulse */
 @keyframes pulseFocus {
   0% {
     box-shadow: inset 0 0 0 2px var(--accent), 0 0 24px rgba(103, 197, 175, 0.45);
@@ -596,7 +596,7 @@ html, body {
 }
 
 /* =========================================================
-   EXPLORER GRID & TILES VIEWS (Ferah & Kırpmasız Galeri)
+   EXPLORER GRID & TILES VIEWS
    ========================================================= */
 .file-list[data-view="tiles"] {
   display: grid;
@@ -885,14 +885,14 @@ html, body {
   position: fixed;
   right: 22px;
   bottom: 20px;
-  width: 392px;
+  width: 428px;
   max-width: calc(100vw - 32px);
-  height: 540px;
+  height: 560px;
   max-height: calc(100vh - 96px);
   z-index: 90;
   display: flex;
   flex-direction: column;
-  background: rgba(16, 22, 28, 0.94);
+  background: rgba(16, 22, 28, 0.95);
   backdrop-filter: blur(16px);
   border: 1px solid rgba(103, 197, 175, 0.35);
   border-radius: 14px;
@@ -904,15 +904,17 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 11px 14px;
+  gap: 8px;
+  padding: 11px 12px;
   border-bottom: 1px solid var(--border);
-  background: rgba(21, 29, 36, 0.85);
+  background: rgba(21, 29, 36, 0.88);
 }
 
 .chat-title-wrap {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
+  min-width: 0;
 }
 
 .chat-badge {
@@ -925,12 +927,14 @@ html, body {
   display: grid;
   place-items: center;
   font-size: 13px;
+  flex-shrink: 0;
 }
 
 .chat-header h3 {
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 700;
   line-height: 1.1;
+  white-space: nowrap;
 }
 
 .chat-subtitle {
@@ -940,7 +944,93 @@ html, body {
 
 .chat-header-actions {
   display: flex;
-  gap: 2px;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.chat-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #141c24;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  padding: 4px 8px;
+  border-radius: 7px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+
+.chat-pill-btn:hover {
+  background: #1f2b36;
+  color: var(--text);
+}
+
+.chat-pill-btn.active {
+  background: var(--accent-dim);
+  border-color: rgba(103, 197, 175, 0.5);
+  color: var(--accent);
+}
+
+.toggle-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--muted);
+  display: inline-block;
+}
+
+.chat-pill-btn.active .toggle-dot {
+  background: var(--accent);
+  box-shadow: 0 0 6px var(--accent);
+}
+
+/* === LLM SERVER SWITCH SLOT === */
+.chat-mode-slot {
+  padding: 7px 12px;
+  border-bottom: 1px solid rgba(36, 48, 60, 0.7);
+  background: rgba(14, 19, 25, 0.9);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.chat-mode-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mode-label {
+  font-size: 11px;
+  color: var(--muted);
+  margin-right: auto;
+}
+
+.llm-config-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 4px;
+}
+
+.llm-config-panel input {
+  width: 100%;
+  background: #0c1015;
+  border: 1px solid var(--border);
+  color: var(--text);
+  padding: 6px 9px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  outline: none;
+}
+
+.llm-config-panel input:focus {
+  border-color: var(--accent);
 }
 
 .chat-messages {
@@ -974,6 +1064,11 @@ html, body {
   border-radius: 10px;
   font-size: 12.5px;
   line-height: 1.42;
+}
+
+.chat-bubble.loading {
+  color: var(--muted);
+  font-style: italic;
 }
 
 .chat-msg.user .chat-bubble {
