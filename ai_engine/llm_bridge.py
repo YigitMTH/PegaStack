@@ -1,23 +1,30 @@
 from __future__ import annotations
 
 import json
+import re
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from typing import Any
 
+_DEFAULT_LLM_URL = "http://127.0.0.1:1234/v1"
+_MD_LINK_RE = re.compile(r"^\[[^\]]*\]\((https?://[^)\s]+)\)$")
 
-# ============================================================================
-# LLM SERVER SWITCH SLOT (OpenAI-Compatible: LM Studio, Ollama, vLLM, vb.)
-# İleride özel sistem promptu, streaming veya tool-calling eklemek için
-# sadece bu dosyayı düzenlemen yeterli.
-# ============================================================================
+
+def _clean_base_url(raw: Any) -> str:
+    text = str(raw or "").strip()
+    if not text:
+        return _DEFAULT_LLM_URL
+    m = _MD_LINK_RE.match(text)
+    if m:
+        text = m.group(1)
+    return text.rstrip("/")
 
 
 @dataclass
 class LLMConfig:
     enabled: bool = False
-    base_url: str = "http://127.0.0.1:1234/v1"
+    base_url: str = _DEFAULT_LLM_URL
     model: str = ""
     api_key: str = ""
     timeout_sec: int = 20
@@ -28,7 +35,7 @@ class LLMConfig:
             return cls()
         return cls(
             enabled=bool(data.get("enabled", False)),
-            base_url=str(data.get("base_url") or "http://127.0.0.1:1234/v1").rstrip("/"),
+            base_url=_clean_base_url(data.get("base_url")),
             model=str(data.get("model") or "").strip(),
             api_key=str(data.get("api_key") or "").strip(),
             timeout_sec=int(data.get("timeout_sec") or 20),
@@ -43,16 +50,10 @@ def synthesize_with_llm(
     """
     Switch açıkken ONNX aramasının bulduğu dosya özetlerini OpenAI-uyumlu
     sunucuya paslar ve kısa bir Türkçe yanıt üretir.
-
-    Dönüş: (llm_yaniti, hata_mesaji)
     """
-    if not config.enabled:
+    if not config.enabled or not matches:
         return None, None
 
-    if not matches:
-        return None, None
-
-    # --- SLOT: Context paketini burada istediğin gibi özelleştirebilirsin ---
     context_lines = []
     for idx, m in enumerate(matches[:6], start=1):
         context_lines.append(
@@ -80,7 +81,7 @@ def synthesize_with_llm(
         ],
     }
 
-    url = f"{config.base_url}/chat/completions"
+    url = f"{_clean_base_url(config.base_url)}/chat/completions"
     headers = {"Content-Type": "application/json"}
     if config.api_key:
         headers["Authorization"] = f"Bearer {config.api_key}"
@@ -95,7 +96,14 @@ def synthesize_with_llm(
     try:
         with urllib.request.urlopen(req, timeout=config.timeout_sec) as resp:
             body = json.loads(resp.read().decode("utf-8"))
-        text = body["choices"][0]["message"]["content"].strip()
+        choices = body.get("choices") if isinstance(body, dict) else None
+        if not choices or not isinstance(choices, list):
+            return None, "LLM boş yanıt döndürdü"
+        message = choices[0].get("message") if isinstance(choices[0], dict) else None
+        raw_content = message.get("content") if isinstance(message, dict) else None
+        text = (raw_content or "").strip() if isinstance(raw_content, str) else ""
+        if not text:
+            return None, "LLM boş içerik döndürdü"
         return text, None
     except urllib.error.URLError as exc:
         return None, f"LLM sunucusuna ulaşılamadı ({exc.reason})"
