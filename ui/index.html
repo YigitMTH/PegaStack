@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PegaStack</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Üst Araç Çubuğu -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-badge">PS</div>
+        <div>
+          <h1>PegaStack</h1>
+          <span id="folderPath" class="folder-path" title="">Yükleniyor...</span>
+        </div>
+      </div>
+
+      <div class="top-search-wrap">
+        <input
+          id="topSearch"
+          type="text"
+          placeholder="Dosya adı, uzantı veya tür ara... (Ctrl+K)"
+          autocomplete="off"
+        />
+        <button id="clearSearchBtn" class="icon-btn subtle hidden" title="Aramayı temizle">✕</button>
+      </div>
+
+      <div class="top-actions">
+        <button id="importBtn" class="btn accent" title="Başka klasörden buraya dosya kopyala">+ Dosya Çek</button>
+        <button id="folderBtn" class="btn" title="İzlenen klasörü değiştir">Klasör</button>
+        <button id="refreshBtn" class="btn" title="Klasörü yeniden tara">↻ Yenile</button>
+      </div>
+    </header>
+
+    <!-- Alt Gövde -->
+    <div class="workspace">
+      <!-- Sol Kategori Kenar Çubuğu -->
+      <aside class="sidebar">
+        <div class="sidebar-section-title">KATEGORİLER</div>
+        <nav id="categoryList" class="category-list"></nav>
+
+        <div class="sidebar-stats">
+          <div class="stat-row">
+            <span>Toplam Dosya</span>
+            <strong id="statTotalFiles">0</strong>
+          </div>
+          <div class="stat-row">
+            <span>Versiyon Grubu</span>
+            <strong id="statStacks">0</strong>
+          </div>
+          <div class="stat-row">
+            <span>Toplam Boyut</span>
+            <strong id="statTotalSize">0 B</strong>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Ana Dosya Alanı -->
+      <main class="content">
+        <div class="toolbar">
+          <div class="result-meta" id="resultMeta">Taranıyor...</div>
+
+          <div class="toolbar-right">
+            <!-- Explorer Tarzı Görünüm Değiştirici -->
+            <div class="view-switcher" id="viewSwitcher" role="group" aria-label="Görünüm Modu">
+              <button class="view-btn" data-view="details" title="Ayrıntılar (Ctrl+1)">☰ Ayrıntı</button>
+              <button class="view-btn" data-view="compact" title="Kompakt Liste (Ctrl+2)">≡ Kompakt</button>
+              <button class="view-btn" data-view="tiles" title="Döşemeler (Ctrl+3)">◫ Döşeme</button>
+              <button class="view-btn" data-view="grid-md" title="Orta Simgeler (Ctrl+4)">⊞ Orta</button>
+              <button class="view-btn" data-view="grid-lg" title="Büyük Simgeler (Ctrl+5)">⬜ Büyük</button>
+            </div>
+
+            <div class="sort-controls">
+              <label for="sortPreset">Sırala:</label>
+              <select id="sortPreset">
+                <option value="modified">Son Değiştirilme</option>
+                <option value="created">Oluşturma Tarihi</option>
+                <option value="name">İsim (Doğal)</option>
+                <option value="size">Boyut</option>
+                <option value="type">Tür</option>
+              </select>
+              <button id="sortDirBtn" class="btn small" title="Sıralama yönünü değiştir">↓ Azalan</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="tableHead" class="table-head">
+          <button class="col-sort" data-sort="name">Dosya / Versiyon Grubu <span class="sort-arrow"></span></button>
+          <button class="col-sort" data-sort="type">Tür <span class="sort-arrow"></span></button>
+          <button class="col-sort" data-sort="size">Boyut <span class="sort-arrow"></span></button>
+          <button class="col-sort" data-sort="created">Oluşturma <span class="sort-arrow"></span></button>
+          <button class="col-sort" data-sort="modified">Düzenleme <span class="sort-arrow"></span></button>
+          <div class="col-actions-head">İşlemler</div>
+        </div>
+
+        <div id="fileList" class="file-list" data-view="details"></div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Görsel Önizleme Lightbox -->
+  <div id="previewModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="modalBackdrop"></div>
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h2 id="previewTitle">Önizleme</h2>
+          <p id="previewMeta" class="preview-meta"></p>
+        </div>
+        <div class="modal-actions">
+          <button id="previewOpenBtn" class="btn small accent">Sistemde Aç</button>
+          <button id="previewRevealBtn" class="btn small">Klasörde Göster</button>
+          <button id="previewDeleteBtn" class="btn small danger">Çöpe At</button>
+          <button id="previewCloseBtn" class="icon-btn">✕</button>
+        </div>
+      </div>
+      <div class="modal-body">
+        <img id="previewImg" alt="Önizleme" />
+      </div>
+    </div>
+  </div>
+
+  <!-- Bildirim Toast -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
