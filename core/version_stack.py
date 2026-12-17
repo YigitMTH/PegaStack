@@ -4,78 +4,212 @@ import re
 from collections import defaultdict
 from typing import Any
 
-from natsort import natsort_keygen, natsorted
+from natsort import natsort_keygen
 
-from core.scanner import format_size, format_timestamp, scan_directory
+from core.scanner import format_size, format_timestamp
 
-_natsort_key = natsort_keygen()
+_NAT_KEY = natsort_keygen()
 
-# Sonda yer alan kopya ekleri: " (1)", " (2)", " - Copy", "_copy"
-COPY_SUFFIX_RE = re.compile(r"(?:\s*\(\d+\)|\s*-\s*copy|\s*_copy)+$", re.IGNORECASE)
+# Kopya ekleri: "dosya (1)", "dosya - Copy", "dosya_copy"
+COPY_SUFFIX_RE = re.compile(
+    r"(?:\s*\((?P<cnum>\d+)\)|\s*[-_ ]+copy(?:\s*(?P<cnum2>\d+))?)+$",
+    re.IGNORECASE,
+)
 
-# Tarih/saat damgaları: "-2026-12-17_12-46", "_2026-12-17"
+# Tarih/saat ekleri (Görsel ve Videolara UYGULANMAZ; Screenshot/fotoğraf yutulmasını engeller)
 TIMESTAMP_RE = re.compile(
-    r"[\s._-]+(?:19|20)\d{2}[-._]\d{2}[-._]\d{2}(?:[T\s._-]+\d{2}[-._]\d{2}(?:[-._]\d{2})?)?$",
+    r"[\s._-]+(?P<y>(?:19|20)\d{2})[-._](?P<mo>\d{2})[-._](?P<d>\d{2})"
+    r"(?:[T\s._-]+(?P<h>\d{2})[-._](?P<mi>\d{2})(?:[-._](?P<s>\d{2}))?)?$",
     re.IGNORECASE,
 )
 
-# Versiyon kalıpları: "_v1.2.3", "-1.2.1", " v2.0-beta"
-VERSION_RE = re.compile(
-    r"[\s._-]*(?:v|ver|version|rev|r)?\d+(?:\.\d+){1,3}(?:[-._]?(?:alpha|beta|rc|dev|final|fix|hotfix)\d*)?$",
+# Açık önekli sürüm: "_v1", "-v2.3.1-beta2", " ver1.0-rc1", "_rev2"
+PREFIXED_VERSION_RE = re.compile(
+    r"[\s._-]+(?:v|ver|version|rev|r)[\s._-]*"
+    r"(?P<nums>\d+(?:\.\d+){0,3})"
+    r"(?:[-._]?(?P<stage>dev|alpha|beta|rc|final|fix|hotfix|patch)(?P<snum>\d*))?$",
     re.IGNORECASE,
 )
 
-# Tek haneli açık versiyonlar: "_v2", "-v10"
-SHORT_VERSION_RE = re.compile(r"[\s._-]+v\d+$", re.IGNORECASE)
+# 3+ parçalı SemVer (ayraç zorunlu): "app-1.2.3", "tool_2.0.1-rc1"
+SEMVER_VERSION_RE = re.compile(
+    r"[\s._-]+(?P<nums>\d+\.\d+\.\d+(?:\.\d+)?)"
+    r"(?:[-._]?(?P<stage>dev|alpha|beta|rc|final|fix|hotfix|patch)(?P<snum>\d*))?$",
+    re.IGNORECASE,
+)
+
+# 2 parçalı sürüm (ayraç zorunlu, "bolum 1.1" / "ders 2.1" gibi bölüm adları hariç)
+TWO_PART_VERSION_RE = re.compile(
+    r"[\s._-]+(?P<nums>\d+\.\d+)"
+    r"(?:[-._]?(?P<stage>dev|alpha|beta|rc|final|fix|hotfix|patch)(?P<snum>\d*))?$",
+    re.IGNORECASE,
+)
+
+_SECTION_WORDS = {
+    "bolum", "bölüm", "ders", "hafta", "chapter", "part", "unit", "unite",
+    "ünite", "section", "lab", "odev", "ödev", "quiz", "soru", "sayfa",
+    "modul", "modül", "episode", "ep", "slayt", "slide", "konu", "ek",
+}
+
+_NO_TIMESTAMP_CATEGORIES = {"Images", "Videos"}
+
+# final/temiz > rc > beta > alpha > dev
+_STAGE_RANK = {
+    "dev": 0,
+    "alpha": 1,
+    "beta": 2,
+    "rc": 3,
+    "": 4,
+    "final": 4,
+    "fix": 5,
+    "hotfix": 5,
+    "patch": 5,
+}
 
 
-def extract_base_and_version(stem: str) -> tuple[str, str]:
-    """Dosya adından versiyon, tarih damgası veya kopya eklerini ayırır."""
+def _parse_version_meta(stem: str, category: str = "") -> tuple[str, str, dict[str, Any]]:
+    """
+    Dosya kökünden (base_name, version_label, sort_meta) çıkarır.
+    """
     working = stem.strip()
-    extracted_parts: list[str] = []
+    copy_labels: list[str] = []
+    copy_num = 0
+    is_copy = False
 
-    copy_match = COPY_SUFFIX_RE.search(working)
-    if copy_match:
-        extracted_parts.insert(0, copy_match.group(0).strip())
-        working = working[: copy_match.start()].strip()
+    # 1) Sondaki (1), (2), -copy eklerini sırayla soy
+    while True:
+        m_copy = COPY_SUFFIX_RE.search(working)
+        if not m_copy or m_copy.start() <= 0:
+            break
+        raw_copy = m_copy.group(0).strip()
+        copy_labels.insert(0, raw_copy)
+        num_str = m_copy.group("cnum") or m_copy.group("cnum2")
+        if num_str and num_str.isdigit():
+            copy_num = int(num_str)
+        is_copy = True
+        working = working[: m_copy.start()].rstrip(" ._-")
 
-    ts_match = TIMESTAMP_RE.search(working)
-    if ts_match:
-        extracted_parts.insert(0, ts_match.group(0).strip(" ._-"))
-        working = working[: ts_match.start()].strip(" ._-")
+    base = working
+    ver_label = ""
+    kind_rank = 0  # 3=explicit version, 2=timestamp, 0=unversioned
+    ver_tuple: tuple[int, ...] = ()
+    stage_rank = _STAGE_RANK[""]
+    stage_num = 0
+
+    # 2) Tarih/saat damgası (Görsel ve Videolarda kapalı!)
+    if category not in _NO_TIMESTAMP_CATEGORIES:
+        m_ts = TIMESTAMP_RE.search(working)
+        if m_ts and m_ts.start() >= 2:
+            candidate_base = working[: m_ts.start()].rstrip(" ._-")
+            if candidate_base:
+                base = candidate_base
+                ver_label = m_ts.group(0).lstrip(" ._-")
+                kind_rank = 2
+                ver_tuple = (
+                    int(m_ts.group("y")),
+                    int(m_ts.group("mo")),
+                    int(m_ts.group("d")),
+                    int(m_ts.group("h") or 0),
+                    int(m_ts.group("mi") or 0),
+                    int(m_ts.group("s") or 0),
+                )
+
+    # 3) Açık sürüm kalıpları
+    if kind_rank == 0:
+        matched = None
+        for pattern, check_section in (
+            (PREFIXED_VERSION_RE, False),
+            (SEMVER_VERSION_RE, False),
+            (TWO_PART_VERSION_RE, True),
+        ):
+            m = pattern.search(working)
+            if not m or m.start() < 2:
+                continue
+            candidate_base = working[: m.start()].rstrip(" ._-")
+            if not candidate_base:
+                continue
+            if check_section:
+                last_word = re.split(r"[\s._-]+", candidate_base.lower())[-1]
+                if last_word in _SECTION_WORDS:
+                    continue
+            matched = (m, candidate_base)
+            break
+
+        if matched is not None:
+            m, candidate_base = matched
+            base = candidate_base
+            ver_label = m.group(0).lstrip(" ._-")
+            kind_rank = 3
+            raw_nums = [int(x) for x in m.group("nums").split(".")]
+            while len(raw_nums) < 4:
+                raw_nums.append(0)
+            ver_tuple = tuple(raw_nums[:4])
+            stage = (m.group("stage") or "").lower()
+            stage_rank = _STAGE_RANK.get(stage, 4)
+            snum = m.group("snum") or ""
+            stage_num = int(snum) if snum.isdigit() else 0
+
+    # Etiket birleştirme
+    if ver_label and copy_labels:
+        display_label = f"{ver_label} {' '.join(copy_labels)}"
+    elif ver_label:
+        display_label = ver_label
+    elif copy_labels:
+        display_label = " ".join(copy_labels)
     else:
-        ver_match = VERSION_RE.search(working) or SHORT_VERSION_RE.search(working)
-        if ver_match:
-            extracted_parts.insert(0, ver_match.group(0).strip(" ._-"))
-            working = working[: ver_match.start()].strip(" ._-")
+        display_label = "base"
 
-    base_name = working if working else stem
-    version_label = " ".join(extracted_parts) if extracted_parts else "base"
-    return base_name, version_label
+    meta = {
+        "kind_rank": kind_rank,
+        "ver_tuple": ver_tuple,
+        "stage_rank": stage_rank,
+        "stage_num": stage_num,
+        "clean_rank": 0 if is_copy else 1,  # temiz ad (1) > kopya ad (0)
+        "copy_num": copy_num,
+    }
+    return (base or stem), display_label, meta
 
 
-def _child_sort_key(item: dict[str, Any]) -> tuple[int, Any, float]:
-    """Yığın içinde versiyon/tarih > (1)/(2) kopya > base sırasını korur."""
-    label = item["version_label"]
-    if label == "base":
-        rank = 0
-    elif COPY_SUFFIX_RE.fullmatch(label):
-        rank = 1
-    else:
-        rank = 2
-    return (rank, _natsort_key(label.lower()), item["modified_ts"])
+def extract_base_and_version(stem: str, category: str = "") -> tuple[str, str]:
+    base, label, _ = _parse_version_meta(stem, category=category)
+    return base, label
+
+
+def _child_sort_key(item: dict[str, Any]) -> tuple[Any, ...]:
+    """
+    Azalan (reverse=True) sıralamada en güncel ve temiz sürümü başa koyar:
+    1) Açık sürüm > tarih damgası > sürümsüz
+    2) Sayısal sürüm / tarih büyükten küçüğe
+    3) final/temiz > rc > beta > alpha > dev
+    4) Temiz dosya adı > (1) / copy kopyası
+    5) Değiştirme zamanı
+    """
+    meta = item.get("_ver_meta") or {}
+    return (
+        meta.get("kind_rank", 0),
+        meta.get("ver_tuple", ()),
+        meta.get("stage_rank", 4),
+        meta.get("stage_num", 0),
+        meta.get("clean_rank", 1),
+        meta.get("copy_num", 0),
+        item.get("modified_ts", 0.0),
+    )
 
 
 def _sort_key_for_item(item: dict[str, Any], sort_by: str) -> Any:
     if sort_by == "name":
-        return item["title"].lower()
+        title = item["title"] if item["is_stack"] else item["file"]["name"]
+        return _NAT_KEY(title.lower())
     if sort_by == "size":
-        return item["size_bytes"]
+        return item["size_bytes"] if item["is_stack"] else item["file"]["size_bytes"]
     if sort_by == "created":
-        return item["created_ts"]
+        return item["created_ts"] if item["is_stack"] else item["file"]["created_ts"]
     if sort_by == "type":
-        return (item["category"].lower(), item["ext"].lower(), item["title"].lower())
-    return item["modified_ts"]
+        if item["is_stack"]:
+            return (item["category"].lower(), item["ext"].lower(), _NAT_KEY(item["title"].lower()))
+        f = item["file"]
+        return (f["category"].lower(), f["ext"].lower(), _NAT_KEY(f["name"].lower()))
+    return item["modified_ts"] if item["is_stack"] else item["file"]["modified_ts"]
 
 
 def build_stacks(
@@ -84,83 +218,61 @@ def build_stacks(
     reverse: bool = True,
     category_filter: str | None = None,
 ) -> list[dict[str, Any]]:
-    """
-    Dosya listesini versiyon gruplarına ayırır ve seçilen File Explorer presetine göre sıralar.
-    sort_by seçenekleri: 'modified', 'created', 'name', 'size', 'type'
-    """
     if category_filter and category_filter != "All":
-        files = [f for f in files if f["category"] == category_filter]
+        scoped = [f for f in files if f["category"] == category_filter]
+    else:
+        scoped = list(files)
 
-    groups: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    buckets: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    bucket_display_title: dict[tuple[str, str], str] = {}
 
-    for f in files:
-        base_name, version_label = extract_base_and_version(f["stem"])
-        enriched = {**f, "base_name": base_name, "version_label": version_label}
-        group_key = (base_name.lower(), f["ext"].lower())
-        groups[group_key].append(enriched)
+    for f in scoped:
+        base, ver_label, ver_meta = _parse_version_meta(f["stem"], category=f.get("category", ""))
+        ext_low = f["ext"].lower()
+        key = (base.lower(), ext_low)
 
-    output: list[dict[str, Any]] = []
+        enriched = dict(f)
+        enriched["version_label"] = ver_label
+        enriched["_ver_meta"] = ver_meta
+        buckets[key].append(enriched)
 
-    for (_, ext), items in groups.items():
+        if key not in bucket_display_title or len(base) < len(bucket_display_title[key]):
+            bucket_display_title[key] = base
+
+    entries: list[dict[str, Any]] = []
+    for key, items in buckets.items():
         if len(items) == 1:
-            single = items[0]
-            output.append(
-                {
-                    "is_stack": False,
-                    "title": single["name"],
-                    "ext": ext,
-                    "category": single["category"],
-                    "size_bytes": single["size_bytes"],
-                    "size_human": single["size_human"],
-                    "created_ts": single["created_ts"],
-                    "created_str": single["created_str"],
-                    "modified_ts": single["modified_ts"],
-                    "modified_str": single["modified_str"],
-                    "count": 1,
-                    "file": single,
-                    "items": [single],
-                }
-            )
-        else:
-            ordered_items = sorted(items, key=_child_sort_key, reverse=True)
-            total_size = sum(x["size_bytes"] for x in ordered_items)
-            latest_mod = max(x["modified_ts"] for x in ordered_items)
-            earliest_created = min(x["created_ts"] for x in ordered_items)
-            display_title = f"{ordered_items[0]['base_name']}{ext}"
+            clean_file = dict(items[0])
+            clean_file.pop("_ver_meta", None)
+            entries.append({"is_stack": False, "file": clean_file})
+            continue
 
-            output.append(
-                {
-                    "is_stack": True,
-                    "title": display_title,
-                    "ext": ext,
-                    "category": ordered_items[0]["category"],
-                    "size_bytes": total_size,
-                    "size_human": format_size(total_size),
-                    "created_ts": earliest_created,
-                    "created_str": format_timestamp(earliest_created),
-                    "modified_ts": latest_mod,
-                    "modified_str": format_timestamp(latest_mod),
-                    "count": len(ordered_items),
-                    "file": None,
-                    "items": ordered_items,
-                }
-            )
+        ordered = sorted(items, key=_child_sort_key, reverse=True)
+        for child in ordered:
+            child.pop("_ver_meta", None)
 
-    if sort_by == "name":
-        return natsorted(output, key=lambda x: _sort_key_for_item(x, "name"), reverse=reverse)
+        total_bytes = sum(x["size_bytes"] for x in ordered)
+        latest_mod = max(x["modified_ts"] for x in ordered)
+        earliest_cre = min(x["created_ts"] for x in ordered)
+        ext = ordered[0]["ext"]
+        base_title = bucket_display_title[key]
 
-    return sorted(output, key=lambda x: _sort_key_for_item(x, sort_by), reverse=reverse)
+        entries.append(
+            {
+                "is_stack": True,
+                "title": f"{base_title}{ext}",
+                "ext": ext.lower(),
+                "count": len(ordered),
+                "category": ordered[0]["category"],
+                "size_bytes": total_bytes,
+                "size_human": format_size(total_bytes),
+                "created_ts": earliest_cre,
+                "created_str": format_timestamp(earliest_cre),
+                "modified_ts": latest_mod,
+                "modified_str": format_timestamp(latest_mod),
+                "items": ordered,
+            }
+        )
 
-
-if __name__ == "__main__":
-    scanned = scan_directory()
-    stacks = build_stacks(scanned, sort_by="modified", reverse=True)
-    stack_count = sum(1 for s in stacks if s["is_stack"])
-    print(f"Toplam dosya: {len(scanned)} | Görünen satır: {len(stacks)} | Versiyon grubu: {stack_count}\n")
-    for entry in stacks[:15]:
-        if entry["is_stack"]:
-            print(f"[STACK x{entry['count']}] {entry['title']} ({entry['size_human']})")
-            for child in entry["items"]:
-                print(f"    └─ {child['version_label']} | {child['name']} ({child['size_human']})")
-        else:
-            print(f"[FILE]       {entry['title']} ({entry['size_human']}) - {entry['modified_str']}")
+    entries.sort(key=lambda e: _sort_key_for_item(e, sort_by), reverse=reverse)
+    return entries
